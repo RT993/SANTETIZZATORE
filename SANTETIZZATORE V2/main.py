@@ -383,6 +383,7 @@ class ShineLabel(QWidget):
         self._opacity = 1.0
         self._scale = 1.0
         self._shine_pos = -0.5
+        self._reveal = 1.0  # 0..1: how much of the text the "pen" has written so far
         self.setMinimumHeight(80)
         self.setMinimumWidth(max(400, QFontMetrics(font).horizontalAdvance(text) + 40))
 
@@ -407,9 +408,17 @@ class ShineLabel(QWidget):
     def getShinePos(self):
         return self._shine_pos
 
+    def setReveal(self, reveal):
+        self._reveal = reveal
+        self.update()
+
+    def getReveal(self):
+        return self._reveal
+
     opacity = pyqtProperty(float, fget=getOpacity, fset=setOpacity)
     scale = pyqtProperty(float, fget=getScale, fset=setScale)
     shine_pos = pyqtProperty(float, fget=getShinePos, fset=setShinePos)
+    reveal = pyqtProperty(float, fget=getReveal, fset=setReveal)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -421,7 +430,26 @@ class ShineLabel(QWidget):
         painter.setFont(self.font)
         # Draw text base
         painter.setPen(QColor(self.color))
-        painter.drawText(self.rect(), Qt.AlignCenter, self.text)
+        writing = 0.0 < self._reveal < 1.0
+        if writing:
+            # Uncover the text from left to right, as if a pen were writing it.
+            text_w = QFontMetrics(self.font).horizontalAdvance(self.text)
+            x_start = (self.width() - text_w) / 2
+            x_pen = x_start + text_w * self._reveal
+            painter.save()
+            painter.setClipRect(QRectF(0, 0, x_pen, self.height()))
+            painter.drawText(self.rect(), Qt.AlignCenter, self.text)
+            painter.restore()
+            # Pen tip: a small warm glow at the leading edge of the stroke
+            tip_y = self.height() / 2
+            glow = QRadialGradient(x_pen, tip_y, 14)
+            glow.setColorAt(0, QColor(255, 240, 200, 230))
+            glow.setColorAt(1, QColor(255, 240, 200, 0))
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(glow))
+            painter.drawEllipse(QPointF(x_pen, tip_y), 14, 14)
+        else:
+            painter.drawText(self.rect(), Qt.AlignCenter, self.text)
         # Draw shine (only once, not looping)
         if -0.2 <= self._shine_pos <= 1.2:
             # The sweep animates shine_pos from -0.5 to 1.5 so it travels
@@ -530,17 +558,13 @@ class CinematicIntro(QWidget):
         self.setLayout(layout)
 
         # Animations
-        self.anim_title_opacity = QPropertyAnimation(self.title_label, b"opacity")
-        self.anim_title_opacity.setDuration(900)
-        self.anim_title_opacity.setStartValue(0.0)
-        self.anim_title_opacity.setEndValue(1.0)
-        self.anim_title_opacity.setEasingCurve(QEasingCurve.OutCubic)
-
-        self.anim_title_scale = QPropertyAnimation(self.title_label, b"scale")
-        self.anim_title_scale.setDuration(900)
-        self.anim_title_scale.setStartValue(0.7)
-        self.anim_title_scale.setEndValue(1.0)
-        self.anim_title_scale.setEasingCurve(QEasingCurve.OutBack)
+        # The title is "written" left to right by a pen tip, not faded in.
+        self.title_label.setReveal(0.0)
+        self.anim_title_reveal = QPropertyAnimation(self.title_label, b"reveal")
+        self.anim_title_reveal.setDuration(2200)
+        self.anim_title_reveal.setStartValue(0.0)
+        self.anim_title_reveal.setEndValue(1.0)
+        self.anim_title_reveal.setEasingCurve(QEasingCurve.InOutSine)
 
         self.anim_shine = QPropertyAnimation(self.title_label, b"shine_pos")
         self.anim_shine.setDuration(1200)
@@ -561,14 +585,13 @@ class CinematicIntro(QWidget):
         self.anim_progress.setEasingCurve(QEasingCurve.InOutCubic)
 
         # Animation sequence
-        self.anim_title_opacity.finished.connect(self.anim_title_scale.start)
-        self.anim_title_scale.finished.connect(self.anim_shine.start)
+        self.anim_title_reveal.finished.connect(self.anim_shine.start)
         self.anim_shine.finished.connect(self.anim_credit.start)
         self.anim_credit.finished.connect(self.anim_progress.start)
         self.anim_progress.finished.connect(self.close_after_delay)
 
         # Start
-        self.anim_title_opacity.start()
+        self.anim_title_reveal.start()
 
     def paintEvent(self, event):
         painter = QPainter(self)
