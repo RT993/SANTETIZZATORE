@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QPushButton, QLabel, QHBoxLayout, QSizePolicy, QStackedWidget, QToolButton, QGridLayout, QScrollArea, QScroller, QComboBox, QLineEdit, QGraphicsDropShadowEffect, QGraphicsOpacityEffect
 )
 from PyQt5.QtCore import (
-    Qt, QPropertyAnimation, QTimer, QEasingCurve, pyqtProperty, pyqtSignal, QSize, QRectF, QPointF, QUrl,
+    Qt, QPropertyAnimation, QTimer, QEasingCurve, pyqtProperty, pyqtSignal, QSize, QRectF, QPointF, QUrl, QThread,
     QParallelAnimationGroup, QSequentialAnimationGroup, QPauseAnimation,
 )
 from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter, QLinearGradient, QBrush, QFontDatabase, QIcon, QPen, QPixmap, QRadialGradient, QPainterPath, QMovie
@@ -29,6 +29,14 @@ except ImportError:
     # degrade PregaScreen's voice recorder to a friendly message instead of
     # crashing the whole app at import time.
     AUDIO_RECORDING_AVAILABLE = False
+
+try:
+    from faster_whisper import WhisperModel
+    WHISPER_AVAILABLE = True
+except ImportError:
+    # Speech-to-text is optional: without faster-whisper the prayer screen
+    # still records, and just tells the user the transcript isn't available.
+    WHISPER_AVAILABLE = False
 
 # --- Vetrata theme ---
 # The app's shared dark "stained glass" visual language: a deep navy
@@ -1719,6 +1727,34 @@ class InAppBrowserScreen(QWidget):
     def load_url(self, url):
         self.webview.setUrl(url)
 
+class TranscriptionWorker(QThread):
+    # Runs Whisper off the UI thread so the screen doesn't freeze while the
+    # recording is transcribed.
+    done = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    _model = None
+
+    def __init__(self, wav_path):
+        super().__init__()
+        self.wav_path = wav_path
+
+    @classmethod
+    def _get_model(cls):
+        if cls._model is None:
+            # "base" is a reasonable size for a Raspberry Pi. The model is
+            # downloaded once on first use, then cached on the device.
+            cls._model = WhisperModel("base", device="cpu", compute_type="int8")
+        return cls._model
+
+    def run(self):
+        try:
+            segments, _info = self._get_model().transcribe(self.wav_path, language="it", beam_size=1)
+            self.done.emit(" ".join(seg.text.strip() for seg in segments).strip())
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 # --- Prega Screen ---
 class PregaScreen(QWidget):
     AVATAR_DIAMETER = 110
@@ -1730,7 +1766,6 @@ class PregaScreen(QWidget):
         self.saints = self.load_data()
         self.today_saint = None
         self._last_category = None
-        self._pending_category = None
         self._recording = False
         self._record_seconds = 0
         self.audio_recorder = None
@@ -1744,7 +1779,6 @@ class PregaScreen(QWidget):
             "Che la grazia divina ti accompagni sempre.",
             "Il Signore ascolti la tua preghiera."
         ]
-        self.categories = ["Aiuto", "Guida", "Ringraziamento", "Protezione"]
         self.init_ui()
         self.load_today_saint()
 
@@ -1861,7 +1895,7 @@ QComboBox QAbstractItemView {
         intention_view_layout.setContentsMargins(0, 0, 0, 0)
         intention_view_layout.setSpacing(14)
 
-        prompt_label = QLabel("Cosa senti di voler chiedere oggi?")
+        prompt_label = QLabel("Dimmi a voce cosa senti di voler chiedere oggi.")
         prompt_label.setFont(QFont("Arial", 16))
         prompt_label.setStyleSheet(f"color: {VETRATA_TEXT_DIM.name()}; background: transparent;")
         prompt_label.setAlignment(Qt.AlignHCenter)
@@ -1887,16 +1921,11 @@ QComboBox QAbstractItemView {
             }
             QPushButton:pressed { background: rgba(255,255,255,0.22); }
         """
-        intention_layout = QGridLayout()
-        intention_layout.setHorizontalSpacing(14)
-        intention_layout.setVerticalSpacing(14)
-        for i, category in enumerate(self.categories):
-            btn = QPushButton(category)
-            btn.setStyleSheet(intention_style)
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda checked, c=category: self.start_record_flow(c))
-            intention_layout.addWidget(btn, i // 2, i % 2)
-        intention_view_layout.addLayout(intention_layout)
+        speak_btn = QPushButton("Parla la tua intenzione")
+        speak_btn.setStyleSheet(intention_style)
+        speak_btn.setCursor(Qt.PointingHandCursor)
+        speak_btn.clicked.connect(self.start_record_flow)
+        intention_view_layout.addWidget(speak_btn, alignment=Qt.AlignHCenter)
 
         layout.addWidget(self.intention_view)
         layout.addSpacing(20)
@@ -2087,7 +2116,6 @@ QComboBox QAbstractItemView {
         self.response_card.hide()
         self.pray_again_btn.hide()
         self._last_category = None
-        self._pending_category = None
 
     def go_back(self):
         if self._recording:
@@ -2095,19 +2123,18 @@ QComboBox QAbstractItemView {
         if self.back_callback:
             self.back_callback()
 
-    def start_record_flow(self, category):
+    def start_record_flow(self):
         saint = self.saint_name_label.text()
         if not saint or not self.saints:
             return
-        self._pending_category = category
-        self._last_category = category
+        self._last_category = True
         self.response_card.hide()
         self.pray_again_btn.hide()
         self.intention_view.hide()
         self.record_view.show()
         if AUDIO_RECORDING_AVAILABLE:
             self.record_status_label.setText(
-                f"Tocca per registrare la tua preghiera di {category.lower()} a {saint}."
+                f"Tocca per parlare a {saint}. Tocca di nuovo quando hai finito."
             )
         else:
             self.record_status_label.setText(
@@ -2155,8 +2182,7 @@ QComboBox QAbstractItemView {
         try:
             os.makedirs(recordings_dir, exist_ok=True)
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            category = self._pending_category or "preghiera"
-            path = os.path.join(recordings_dir, f"prega_{category}_{timestamp}.wav")
+            path = os.path.join(recordings_dir, f"prega_{timestamp}.wav")
             recorder.setOutputLocation(QUrl.fromLocalFile(path))
             settings = QAudioEncoderSettings()
             settings.setCodec("audio/pcm")
@@ -2182,7 +2208,29 @@ QComboBox QAbstractItemView {
         self._pulse_anim.stop()
         self._record_halo_effect.setOpacity(0.0)
         self.record_btn.setText("●")
-        self._show_recorded_response()
+        self._transcribe_last_recording()
+
+    def _transcribe_last_recording(self):
+        self.record_view.hide()
+        self.intention_view.hide()
+        self.response_card.show()
+        self.prayer_label.setText("Ascolto la tua preghiera...")
+        self.blessing_label.setText("")
+        self.reply_label.setText("")
+        self.pray_again_btn.hide()
+        if not WHISPER_AVAILABLE:
+            self._show_recorded_response("")
+            return
+        self._transcriber = TranscriptionWorker(self._last_recording_path)
+        self._transcriber.done.connect(self._show_recorded_response)
+        self._transcriber.failed.connect(self._on_transcription_failed)
+        self._transcriber.start()
+
+    def _on_transcription_failed(self, message):
+        self.prayer_label.setText("Non sono riuscito a trascrivere la preghiera.")
+        self.blessing_label.setText("")
+        self.reply_label.setText("")
+        self.pray_again_btn.show()
 
     def _stop_recorder(self):
         if self.audio_recorder is not None:
@@ -2196,11 +2244,14 @@ QComboBox QAbstractItemView {
         minutes, seconds = divmod(self._record_seconds, 60)
         self.record_time_label.setText(f"{minutes:02d}:{seconds:02d}")
 
-    def _show_recorded_response(self):
+    def _show_recorded_response(self, transcript=""):
         import random
         saint = self.saint_name_label.text()
         self.record_view.hide()
-        self.prayer_label.setText(f"Hai affidato a {saint} la tua preghiera di {self._pending_category.lower()}.")
+        if transcript:
+            self.prayer_label.setText(f"Hai affidato a {saint} la tua preghiera:\n«{transcript}»")
+        else:
+            self.prayer_label.setText(f"Hai affidato a {saint} la tua preghiera.")
         self.blessing_label.setText(random.choice(self.blessings))
         self.reply_label.setText(self.generate_saint_reply(saint))
         self.response_card.show()
@@ -2208,7 +2259,7 @@ QComboBox QAbstractItemView {
 
     def pray_again(self):
         if self._last_category:
-            self.start_record_flow(self._last_category)
+            self.start_record_flow()
 
     def generate_saint_reply(self, saint):
         import random
