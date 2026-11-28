@@ -1921,7 +1921,7 @@ QComboBox QAbstractItemView {
             }
             QPushButton:pressed { background: rgba(255,255,255,0.22); }
         """
-        speak_btn = QPushButton("Parla la tua intenzione")
+        speak_btn = QPushButton("Prega")
         speak_btn.setStyleSheet(intention_style)
         speak_btn.setCursor(Qt.PointingHandCursor)
         speak_btn.clicked.connect(self.start_record_flow)
