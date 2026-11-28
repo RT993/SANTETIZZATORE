@@ -561,7 +561,7 @@ class CinematicIntro(QWidget):
         # The title is "written" left to right by a pen tip, not faded in.
         self.title_label.setReveal(0.0)
         self.anim_title_reveal = QPropertyAnimation(self.title_label, b"reveal")
-        self.anim_title_reveal.setDuration(2200)
+        self.anim_title_reveal.setDuration(4000)
         self.anim_title_reveal.setStartValue(0.0)
         self.anim_title_reveal.setEndValue(1.0)
         self.anim_title_reveal.setEasingCurve(QEasingCurve.InOutSine)
