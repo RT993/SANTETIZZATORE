@@ -598,7 +598,7 @@ class OnboardingScreen(QWidget):
         layout.setContentsMargins(32, 32, 32, 32)
 
         # Welcome title, with a soft gold glow
-        title = QLabel("Benvenuto in SANTETIZZATORE")
+        title = QLabel("BENVENUTO IN SANTETIZZATORE")
         title.setFont(wordmark(26))
         title.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         title.setAlignment(Qt.AlignHCenter)
