@@ -599,7 +599,7 @@ class OnboardingScreen(QWidget):
 
         # Welcome title, with a soft gold glow
         title = QLabel("Benvenuto in SANTETIZZATORE")
-        title.setFont(spectral(34, "semibold"))
+        title.setFont(wordmark(26))
         title.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         title.setAlignment(Qt.AlignHCenter)
         glow = QGraphicsDropShadowEffect()
