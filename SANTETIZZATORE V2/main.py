@@ -92,8 +92,26 @@ def spectral(size, weight="regular", italic=False):
     return font
 
 
+_WORDMARK_FAMILIES = ("Elementary Gothic Bookhand", "Elementary Gothic")
+_wordmark_family_cache = None
+
+
+def _wordmark_family():
+    # macOS reports the installed font as "Elementary Gothic"; the file's
+    # own name table (used on Linux/Pi) says "Elementary Gothic Bookhand".
+    # Use whichever one the system actually has.
+    global _wordmark_family_cache
+    if _wordmark_family_cache is None:
+        available = set(QFontDatabase().families())
+        _wordmark_family_cache = next(
+            (name for name in _WORDMARK_FAMILIES if name in available),
+            _WORDMARK_FAMILIES[0],
+        )
+    return _wordmark_family_cache
+
+
 def wordmark(size):
-    return QFont("Elementary Gothic Bookhand", size)
+    return QFont(_wordmark_family(), size)
 
 
 def plex_mono(size, weight="regular", letter_spacing=None):
