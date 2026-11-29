@@ -2,13 +2,13 @@ import sys
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QPushButton, QLabel, QHBoxLayout, QSizePolicy, QStackedWidget, QToolButton, QGridLayout, QScrollArea, QScroller, QComboBox, QLineEdit, QGraphicsDropShadowEffect, QGraphicsOpacityEffect
+    QApplication, QWidget, QVBoxLayout, QPushButton, QLabel, QHBoxLayout, QSizePolicy, QStackedWidget, QGridLayout, QScrollArea, QScroller, QComboBox, QGraphicsDropShadowEffect, QGraphicsOpacityEffect
 )
 from PyQt5.QtCore import (
     Qt, QPropertyAnimation, QTimer, QEasingCurve, pyqtProperty, pyqtSignal, QSize, QRectF, QPointF, QUrl, QThread,
-    QParallelAnimationGroup, QSequentialAnimationGroup, QPauseAnimation,
+    QParallelAnimationGroup, QSequentialAnimationGroup,
 )
-from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter, QLinearGradient, QBrush, QFontDatabase, QIcon, QPen, QPixmap, QRadialGradient, QPainterPath, QMovie
+from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter, QLinearGradient, QBrush, QFontDatabase, QPen, QPixmap, QRadialGradient, QPainterPath, QMovie
 from PyQt5.QtWebEngineWidgets import QWebEngineView
 import math
 import feedparser
@@ -19,6 +19,7 @@ import json
 import html
 import datetime
 import os
+import random
 
 try:
     from PyQt5.QtMultimedia import QAudioRecorder, QAudioEncoderSettings, QMultimedia
@@ -617,7 +618,7 @@ class CinematicIntro(QWidget):
 
 # --- Onboarding Screen ---
 class OnboardingScreen(QWidget):
-    def __init__(self, theme_toggle_callback=None):
+    def __init__(self):
         super().__init__()
         self.setFixedSize(1080, 720)
         main_layout = QVBoxLayout()
@@ -690,7 +691,6 @@ class ClickableLabel(QLabel):
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             self.clicked.emit()
-    from PyQt5.QtCore import pyqtSignal
     clicked = pyqtSignal()
 
 # --- Main Menu Screen ---
@@ -972,7 +972,6 @@ class AnalogClock(QWidget):
         self.setStyleSheet("background: transparent;")
 
     def paintEvent(self, event):
-        import datetime
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         rect = self.rect()
@@ -1076,7 +1075,6 @@ class IOSSwitch(QWidget):
     thumb_pos = pyqtProperty(float, fget=get_thumb_pos, fset=set_thumb_pos)
 
     # Signal for toggling
-    from PyQt5.QtCore import pyqtSignal
     clicked = pyqtSignal(bool)
 
 # --- News Vaticano Screen ---
@@ -1764,7 +1762,6 @@ class PregaScreen(QWidget):
         self.setFixedSize(1080, 720)
         self.back_callback = back_callback
         self.saints = self.load_data()
-        self.today_saint = None
         self._last_category = None
         self._recording = False
         self._record_seconds = 0
@@ -2078,7 +2075,6 @@ QComboBox QAbstractItemView {
             saint = next((s for s in self.saints if s.get("day") == "02-28"), None)
         if not saint:
             saint = self.saints[0]
-        self.today_saint = saint
         name = saint["name"]
 
         self.saint_combo.blockSignals(True)
@@ -2226,7 +2222,7 @@ QComboBox QAbstractItemView {
         self._transcriber.failed.connect(self._on_transcription_failed)
         self._transcriber.start()
 
-    def _on_transcription_failed(self, message):
+    def _on_transcription_failed(self, _message):
         self.prayer_label.setText("Non sono riuscito a trascrivere la preghiera.")
         self.blessing_label.setText("")
         self.reply_label.setText("")
@@ -2245,7 +2241,6 @@ QComboBox QAbstractItemView {
         self.record_time_label.setText(f"{minutes:02d}:{seconds:02d}")
 
     def _show_recorded_response(self, transcript=""):
-        import random
         saint = self.saint_name_label.text()
         self.record_view.hide()
         if transcript:
@@ -2262,13 +2257,12 @@ QComboBox QAbstractItemView {
             self.start_record_flow()
 
     def generate_saint_reply(self, saint):
-        import random
         replies = [
-            f"Figlio/a caro/a, non temere. Pregherò per te e ti accompagnerò nel tuo cammino.",
-            f"La tua fede è preziosa. Affido la tua richiesta al Signore e ti proteggerò come ho fatto con tanti altri.",
-            f"Non sei solo/a: la mia intercessione sarà con te. Abbi fiducia e persevera nella preghiera.",
-            f"Il Signore ascolta chi si affida con cuore sincero. Ti benedico e ti incoraggio a non perdere la speranza.",
-            f"Ti sono vicino/a in questo momento. Ricorda che la grazia di Dio opera anche nelle difficoltà."
+            "Figlio/a caro/a, non temere. Pregherò per te e ti accompagnerò nel tuo cammino.",
+            "La tua fede è preziosa. Affido la tua richiesta al Signore e ti proteggerò come ho fatto con tanti altri.",
+            "Non sei solo/a: la mia intercessione sarà con te. Abbi fiducia e persevera nella preghiera.",
+            "Il Signore ascolta chi si affida con cuore sincero. Ti benedico e ti incoraggio a non perdere la speranza.",
+            "Ti sono vicino/a in questo momento. Ricorda che la grazia di Dio opera anche nelle difficoltà."
         ]
         return random.choice(replies)
 
@@ -2498,11 +2492,6 @@ class BibleReadingScreen(QWidget):
         except Exception as e:
             self._show_message(f"Errore nel caricamento della lettura: {e}")
 
-def resource_path(relative_path):
-    """ Get absolute path to resource, works for dev and for PyInstaller """
-    if hasattr(sys, '_MEIPASS'):
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.abspath("."), relative_path)
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

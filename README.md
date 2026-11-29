@@ -1,44 +1,81 @@
 # SANTETIZZATORE
 
-A PyQt5 desktop app (designed with a touchscreen/infotainment-style UI) for exploring saints, generating personalized prayers, reading daily Bible passages, and following Vatican news.
+A PyQt5 touchscreen app for daily Catholic devotion: the saint of the day, a voice prayer with a saint's reply, the daily Bible reading, Vatican news, and prayer reminders. It is designed for a Raspberry Pi kiosk, so it works offline except for the news feed and first-time model download.
 
-The application lives entirely in [`SANTETIZZATORE V2/`](./SANTETIZZATORE%20V2) — that is the current, maintained version.
+The app lives in [`SANTETIZZATORE V2/`](./SANTETIZZATORE%20V2) and is the only maintained code in this repository.
+
+## Screenshots
+
+| Splash | Welcome |
+|---|---|
+| ![Splash](docs/screenshots/01-splash.png) | ![Welcome](docs/screenshots/02-welcome.png) |
+
+| Main menu | Prega |
+|---|---|
+| ![Main menu](docs/screenshots/03-main-menu.png) | ![Prega](docs/screenshots/04-prega.png) |
+
+| Santo del giorno | Letture bibliche |
+|---|---|
+| ![Santo del giorno](docs/screenshots/05-santo-del-giorno.png) | ![Letture bibliche](docs/screenshots/06-letture-bibliche.png) |
+
+| Promemoria |
+|---|
+| ![Promemoria](docs/screenshots/07-promemoria.png) |
 
 ## Features
 
-- **Santo del giorno**: shows the saint associated with the current date, pulled from `saints.json`.
-- **Prega**: pick a saint and a request category, get a generated prayer and a saint's "reply".
-- **Letture Bibliche**: a Bible reading of the day, pulled from `bible_readings.json`.
-- **Dal Vaticano**: latest news from the Vatican News RSS feed, opened in an in-app browser.
-- **Promemoria**: prayer reminder times shown on a card with an animated clock.
+- **Santo del giorno**: the saint for today's date, with a portrait and short biography, from `saints.json`.
+- **Prega**: tap *Prega* and speak your intention. The recording is transcribed on the device with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and the prayer is shown with your words. A saint's reply follows.
+- **Letture bibliche**: the Bible reading of the day, from `bible_readings.json`.
+- **Dal Vaticano**: the latest Vatican News headlines from the RSS feed.
+- **Promemoria**: daily prayer reminders with an animated clock and on/off switches.
 
 ## Project structure
 
 ```
 SANTETIZZATORE V2/
-├── main.py                     # PyQt5 GUI app (entry point)
-├── scrape_saints.py             # Scraper: (re)generates saints.json + assets/saints/ from santiebeati.it
-├── scrape_bible_readings.py     # Scraper: (re)generates bible_readings.json from chiesacattolica.it
-├── generate_gifs.py             # One-off script: regenerates the loading/halo GIF assets
-├── saints.json                  # Saints calendar (day -> name, festivity, bio)
-├── bible_readings.json          # Bible readings calendar (day -> category, title, reference, text)
-├── assets/                      # Images, fonts, GIFs used by the UI
-│   └── saints/                  # Per-day saint portraits (scraped)
-└── requirements.txt
+├── main.py                   # The app (PyQt5 GUI). Run this file.
+├── saints.json               # Saints calendar: day -> name, feast, bio, portrait
+├── bible_readings.json       # Daily Bible readings: day -> reference and text
+├── scrape_saints.py          # Rebuilds saints.json and assets/saints/ from santiebeati.it
+├── scrape_bible_readings.py  # Rebuilds bible_readings.json from chiesacattolica.it
+├── generate_gifs.py          # Regenerates assets/loading_spinner.gif
+├── requirements.txt
+└── assets/
+    ├── fonts/                # Bundled fonts (SIL Open Font License)
+    ├── saints/               # Saint portraits used by saints.json
+    ├── goback.jpg, santi.jpg # UI icon and fallback portrait
+    └── loading_spinner.gif
 ```
 
 ## How to run
 
 ```sh
 cd "SANTETIZZATORE V2"
-pip install -r requirements.txt
-python main.py
+python3 -m pip install -r requirements.txt
+python3 main.py
 ```
+
+The first time you use *Prega*, faster-whisper downloads its `base` speech model (about 150 MB) from the internet and caches it. After that, speech recognition works offline.
+
+## Updating the data
+
+```sh
+cd "SANTETIZZATORE V2"
+python3 scrape_saints.py            # refreshes saints.json and assets/saints/
+python3 scrape_bible_readings.py    # refreshes bible_readings.json
+```
+
+Both scrapers need internet access. Commit the regenerated files when you are happy with them.
 
 ## Dependencies
 
-See `SANTETIZZATORE V2/requirements.txt` (PyQt5, feedparser, requests).
+See [`SANTETIZZATORE V2/requirements.txt`](./SANTETIZZATORE%20V2/requirements.txt): PyQt5 and PyQtWebEngine for the interface, feedparser and requests for the news and images, and faster-whisper for speech recognition.
+
+## Fonts and images
+
+The bundled fonts are used under the SIL Open Font License; their license texts are in the `assets/fonts/` folders.
 
 ## License
 
-[Specify your license here, e.g., MIT, GPL, etc.]
+No license has been chosen yet.

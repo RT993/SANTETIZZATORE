@@ -35,7 +35,6 @@ coverage.xml
 # Virtual environments
 .venv/
 venv/
-kivy_venv/
 ENV/
 env/
 
@@ -51,9 +50,6 @@ env/
 *.rpm
 *.msi
 *.pyc
-
-# Buildozer
-.buildozer/
 
 # macOS
 .DS_Store
