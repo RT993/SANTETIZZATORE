@@ -2,7 +2,7 @@ import sys
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QPushButton, QLabel, QHBoxLayout, QSizePolicy, QStackedWidget, QGridLayout, QScrollArea, QScroller, QComboBox, QGraphicsDropShadowEffect, QGraphicsOpacityEffect
+    QApplication, QWidget, QFrame, QVBoxLayout, QPushButton, QLabel, QHBoxLayout, QSizePolicy, QStackedWidget, QGridLayout, QScrollArea, QScroller, QComboBox, QGraphicsDropShadowEffect, QGraphicsOpacityEffect
 )
 from PyQt5.QtCore import (
     Qt, QPropertyAnimation, QTimer, QEasingCurve, pyqtProperty, pyqtSignal, QSize, QRectF, QPointF, QUrl, QThread,
@@ -394,7 +394,11 @@ class ShineLabel(QWidget):
         self._shine_pos = -0.5
         self._reveal = 1.0  # 0..1: how much of the text the "pen" has written so far
         self.setMinimumHeight(80)
-        self.setMinimumWidth(max(400, QFontMetrics(font).horizontalAdvance(text) + 40))
+        self.setMinimumWidth(0)
+
+    def sizeHint(self):
+        # Let the layout know how wide the text wants to be, so it isn't squeezed.
+        return QSize(QFontMetrics(self.font).horizontalAdvance(self.text) + 40, self.minimumHeight())
 
     def setOpacity(self, opacity):
         self._opacity = opacity
@@ -542,7 +546,7 @@ class CinematicIntro(QWidget):
     def __init__(self, on_finished=None):
         super().__init__()
         self.setWindowTitle("SANTETIZZATORE")
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
         self.on_finished = on_finished
 
         layout = QVBoxLayout()
@@ -617,10 +621,20 @@ class CinematicIntro(QWidget):
         self.close()
 
 # --- Onboarding Screen ---
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Fit the splash wordmark to the window width, on any screen size.
+        available = self.width() - 60
+        full_width = QFontMetrics(wordmark(40)).horizontalAdvance("SANTETIZZATORE")
+        size = max(12, min(40, int(40 * available / max(1, full_width))))
+        self.title_label.font = wordmark(size)
+        self.title_label.update()
+
 class OnboardingScreen(QWidget):
     def __init__(self):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
         main_layout = QVBoxLayout()
         main_layout.setAlignment(Qt.AlignVCenter)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -631,7 +645,7 @@ class OnboardingScreen(QWidget):
 
         # Welcome title, with a soft gold glow
         title = QLabel("BENVENUTO IN SANTETIZZATORE")
-        title.setFont(wordmark(26))
+        self._title = title
         title.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         title.setAlignment(Qt.AlignHCenter)
         glow = QGraphicsDropShadowEffect()
@@ -684,6 +698,15 @@ class OnboardingScreen(QWidget):
         paint_vetrata_background(painter, self.rect())
         super().paintEvent(event)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Shrink the welcome title until it fits the window width.
+        available = self.width() - 80
+        full_width = QFontMetrics(wordmark(26)).horizontalAdvance(self._title.text())
+        size = max(6, min(26, int(26 * available / max(1, full_width))))
+        self._title.setMinimumWidth(0)
+        self._title.setFont(wordmark(size))
+
 class ClickableLabel(QLabel):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -705,7 +728,12 @@ PROMEMORIA_TIMES = [
 class MainMenuScreen(QWidget):
     def __init__(self, promemoria_callback=None, vatican_callback=None, saint_callback=None, prega_callback=None, bible_callback=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
+        self._tile_cards = []
+        self._tile_cols = None
+        self._scaled_fonts = []  # (label, font factory, base size) kept in step with the window size
+        self._motto = None
+        self._wordmark_label = None
         self.promemoria_callback = promemoria_callback
         self.vatican_callback = vatican_callback
         self.saint_callback = saint_callback
@@ -729,11 +757,12 @@ class MainMenuScreen(QWidget):
         title_row = QHBoxLayout()
         title_row.setSpacing(14)
         wordmark_label = QLabel("SANTETIZZATORE")
-        wordmark_label.setFont(wordmark(26))
+        self._wordmark_label = wordmark_label
         wordmark_label.setStyleSheet(f"color: {VETRATA_GOLD.name()}; background: transparent;")
         title_row.addWidget(wordmark_label, alignment=Qt.AlignBottom)
         motto = QLabel("Ora pro nobis")
-        motto.setFont(wordmark(18))
+        self._scaled_fonts.append((motto, wordmark, 18))
+        self._motto = motto
         motto.setStyleSheet(f"color: {VETRATA_LABEL.name()}; background: transparent;")
         title_row.addWidget(motto, alignment=Qt.AlignBottom)
         header.addLayout(title_row)
@@ -742,19 +771,19 @@ class MainMenuScreen(QWidget):
         clock_row = QHBoxLayout()
         clock_row.setSpacing(20)
         self.date_label = QLabel()
-        self.date_label.setFont(plex_mono(14))
+        self._scaled_fonts.append((self.date_label, plex_mono, 14))
         self.date_label.setStyleSheet(f"color: {VETRATA_LABEL.name()}; background: transparent;")
         clock_row.addWidget(self.date_label, alignment=Qt.AlignBottom)
         self.time_label = QLabel()
-        self.time_label.setFont(plex_mono(18))
+        self._scaled_fonts.append((self.time_label, plex_mono, 18))
         self.time_label.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         clock_row.addWidget(self.time_label, alignment=Qt.AlignBottom)
         header.addLayout(clock_row)
 
         layout.addWidget(header_wrap)
-        layout.addStretch(1)
 
         grid = QGridLayout()
+        self._tile_grid = grid
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(16)
         grid.setContentsMargins(20, 18, 20, 18)
@@ -771,9 +800,8 @@ class MainMenuScreen(QWidget):
         ]
         self.tile_subtitles = {}
         for idx, (title_text, icon_kind, variant, subtitle, callback) in enumerate(tiles):
-            row, col = idx // 3, idx % 3
             card = GlassCard(variant=variant, clickable=callback is not None)
-            card.setFixedHeight(TILE_HEIGHT)
+            card.setMinimumHeight(int(TILE_HEIGHT * 0.8))
             card_layout = QHBoxLayout(card)
             card_layout.setContentsMargins(20, 18, 20, 18)
             card_layout.setSpacing(16)
@@ -789,12 +817,12 @@ class MainMenuScreen(QWidget):
             text_col.setSpacing(5)
             text_col.addStretch()
             title_lbl = QLabel(title_text)
-            title_lbl.setFont(wordmark(17))
+            self._scaled_fonts.append((title_lbl, wordmark, 17))
             title_lbl.setStyleSheet(f"color: {rgba_css(title_color)}; background: transparent;")
             title_lbl.setWordWrap(True)
             text_col.addWidget(click_through(title_lbl))
             subtitle_lbl = QLabel(subtitle if isinstance(subtitle, str) else "")
-            subtitle_lbl.setFont(QFont("Arial", 13))
+            self._scaled_fonts.append((subtitle_lbl, lambda size: QFont("Arial", size), 13))
             sub_color = QColor(253, 240, 207, 191) if variant == "accent" else (
                 QColor(240, 240, 250, 87) if variant == "muted" else QColor(240, 240, 250, 173))
             subtitle_lbl.setStyleSheet(f"color: {rgba_css(sub_color)}; background: transparent;")
@@ -806,15 +834,57 @@ class MainMenuScreen(QWidget):
                 self.tile_subtitles[title_text] = (subtitle_lbl, subtitle)
             if callback:
                 card.clicked.connect(callback)
-            grid.addWidget(card, row, col)
-        layout.addLayout(grid)
-        layout.addStretch(2)
+            self._tile_cards.append(card)
+        # The tiles scroll, so any screen height works (phones, small kiosks).
+        tiles_host = QWidget()
+        tiles_host.setStyleSheet("background: transparent;")
+        tiles_host.setLayout(grid)
+        tiles_scroll = QScrollArea()
+        tiles_scroll.setWidgetResizable(True)
+        tiles_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        tiles_scroll.setFrameShape(QFrame.NoFrame)
+        tiles_scroll.setStyleSheet("background: transparent;")
+        tiles_scroll.viewport().setStyleSheet("background: transparent;")
+        tiles_scroll.setWidget(tiles_host)
+        layout.addWidget(tiles_scroll, 1)
 
         self._clock_timer = QTimer(self)
         self._clock_timer.timeout.connect(self._update_clock)
         self._clock_timer.start(1000)
         self._update_clock()
         self.refresh()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        width = self.width()
+        # Three columns on wide screens, two on narrow ones, one on phones.
+        cols = 3 if width >= 640 else (2 if width >= 480 else 1)
+        if cols != self._tile_cols:
+            self._reflow_tiles(cols)
+        # Scale text with the window, within readable limits.
+        scale = max(0.6, min(1.15, width / 1080))
+        for label, make_font, base in self._scaled_fonts:
+            label.setFont(make_font(max(8, round(base * scale))))
+        # The wordmark must always fit the header, even on a phone.
+        available = max(120, width - 60)
+        wordmark_size = self._wordmark_size_fitting(available)
+        self._wordmark_label.setFont(wordmark(wordmark_size))
+        if self._motto is not None:
+            self._motto.setVisible(width >= 560)
+        self.date_label.setVisible(width >= 560)
+
+    def _wordmark_size_fitting(self, max_width):
+        size = 26
+        while size > 8 and QFontMetrics(wordmark(size)).horizontalAdvance("SANTETIZZATORE") > max_width * 0.6:
+            size -= 1
+        return size
+
+    def _reflow_tiles(self, cols):
+        for card in self._tile_cards:
+            self._tile_grid.removeWidget(card)
+        for idx, card in enumerate(self._tile_cards):
+            self._tile_grid.addWidget(card, idx // cols, idx % cols)
+        self._tile_cols = cols
 
     def _load_json(self, filename):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
@@ -893,15 +963,29 @@ class MainMenuScreen(QWidget):
 
 # --- Promemoria Screen ---
 class PromemoriaScreen(QWidget):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Tighter margins on narrow screens so the rows fit without clipping.
+        width = self.width()
+        side = 60 if width >= 700 else (24 if width >= 420 else 12)
+        inner = 48 if width >= 700 else (22 if width >= 420 else 14)
+        self._margin.setContentsMargins(side, 40 if width >= 420 else 16, side, 40 if width >= 420 else 16)
+        self._card_layout.setContentsMargins(inner, 40 if width >= 420 else 22, inner, 44 if width >= 420 else 22)
+        # Tighter columns and smaller labels on phones, so the names fit.
+        self._row_grid.setHorizontalSpacing(32 if width >= 420 else 10)
+        for lbl in self._row_labels:
+            lbl.setFont(QFont("Arial", 20 if width >= 420 else 16, QFont.Normal))
+
     def __init__(self, back_callback=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.setSpacing(0)
         # Centered card
         card = GlassCard(variant="default", radius=28)
         card_layout = QVBoxLayout(card)
+        self._card_layout = card_layout
         card_layout.setContentsMargins(48, 40, 48, 44)
         card_layout.setSpacing(28)
         # Top bar: back icon + title
@@ -930,6 +1014,8 @@ class PromemoriaScreen(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(32)
         grid.setVerticalSpacing(24)
+        self._row_grid = grid
+        self._row_labels = []
         grid.setColumnStretch(0, 2)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(2, 1)
@@ -937,6 +1023,7 @@ class PromemoriaScreen(QWidget):
             font = QFont("Arial", 20, QFont.Normal)
             lbl = QLabel(label)
             lbl.setFont(font)
+            self._row_labels.append(lbl)
             lbl.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
             time_lbl = QLabel(time)
             time_lbl.setFont(plex_mono(20))
@@ -944,15 +1031,20 @@ class PromemoriaScreen(QWidget):
             time_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             switch = IOSSwitch(checked=True)
             switch.setFixedSize(60, 38)
+            lbl.setWordWrap(True)
             grid.addWidget(click_through(lbl), i, 0, alignment=Qt.AlignVCenter)
             grid.addWidget(click_through(time_lbl), i, 1, alignment=Qt.AlignVCenter)
             grid.addWidget(switch, i, 2, alignment=Qt.AlignVCenter)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 0)
+        grid.setColumnStretch(2, 0)
         card_layout.addLayout(grid)
         card_layout.addStretch()
         margin = QVBoxLayout()
         margin.setContentsMargins(60, 40, 60, 40)
         margin.addWidget(card)
         outer_layout.addLayout(margin)
+        self._margin = margin
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -1081,7 +1173,7 @@ class IOSSwitch(QWidget):
 class NewsVaticanoScreen(QWidget):
     def __init__(self, back_callback=None, open_in_app_browser=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
         self.open_in_app_browser = open_in_app_browser
         self.entries = []
         self.latest_headline = None
@@ -1301,11 +1393,13 @@ class SaintOfTheDayScreen(QWidget):
 
     def __init__(self, back_callback=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
         self.saint_name = ""
         self.saint_image = None
         self.saint_description = ""
         self.circle_diameter = self.CIRCLE_DIAMETER
+        self.content_width = self.CONTENT_WIDTH
+        self._avatar_source = None
         self.circle_center = (self.width() // 2, self.height() // 2)
 
         # Back button - 64x64 touch target (icon stays visually smaller,
@@ -1343,7 +1437,7 @@ class SaintOfTheDayScreen(QWidget):
         self.name_label.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         self.name_label.setAlignment(Qt.AlignHCenter | Qt.AlignVCenter)
         self.name_label.setWordWrap(True)
-        self.name_label.setFixedWidth(self.CONTENT_WIDTH)
+        self.name_label.setFixedWidth(self.content_width)
         circle_layout.addWidget(self.name_label)
 
         self.subtitle_label = QLabel()
@@ -1351,7 +1445,7 @@ class SaintOfTheDayScreen(QWidget):
         self.subtitle_label.setStyleSheet(f"color: {VETRATA_TEXT_DIM.name()}; background: transparent;")
         self.subtitle_label.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         self.subtitle_label.setWordWrap(True)
-        self.subtitle_label.setFixedWidth(self.CONTENT_WIDTH)
+        self.subtitle_label.setFixedWidth(self.content_width)
         circle_layout.addWidget(self.subtitle_label)
 
         circle_layout.addSpacing(8)
@@ -1509,7 +1603,32 @@ class SaintOfTheDayScreen(QWidget):
         self._shine_anim = anim
         anim.start()
 
+    def _apply_responsive_sizes(self):
+        # Everything in the circle scales with the window's smaller side,
+        # keeping the proportions of the 600px design.
+        base = self.CIRCLE_DIAMETER
+        d = max(240, min(base, int(min(self.width(), self.height()) * 0.84)))
+        self.circle_diameter = d
+        cw = max(200, int(d * self.CONTENT_WIDTH / base))
+        # Taller than the design ratio on small rings, so the name and the
+        # bio still have room under the photo.
+        ch = max(320, int(d * 0.92))
+        av = max(90, int(d * self.AVATAR_DIAMETER / base))
+        self.circle_widget.setFixedSize(cw, ch)
+        self.avatar_label.setFixedSize(av, av)
+        self.name_label.setFixedWidth(cw)
+        self.subtitle_label.setFixedWidth(cw)
+        self.content_width = cw
+        if self._avatar_source is not None:
+            self.avatar_label.setPixmap(self._circular_pixmap(self._avatar_source, av))
+
+    def _set_avatar(self, source):
+        # Remember the photo so it can be redrawn at the current size on resize.
+        self._avatar_source = source
+        self.avatar_label.setPixmap(self._circular_pixmap(source, self.avatar_label.width()))
+
     def _position_content(self):
+        self._apply_responsive_sizes()
         self.circle_center = (self.width() // 2, self.height() // 2)
         self.circle_widget.move(
             self.circle_center[0] - self.circle_widget.width() // 2,
@@ -1623,7 +1742,7 @@ class SaintOfTheDayScreen(QWidget):
         label.setFont(spectral(min_pt, "semibold"))
 
     def _show_message(self, text, fallback_pixmap):
-        self.avatar_label.setPixmap(self._circular_pixmap(fallback_pixmap, self.AVATAR_DIAMETER))
+        self._set_avatar(fallback_pixmap)
         self.name_label.setText("")
         self.subtitle_label.hide()
         self.festa_label.hide()
@@ -1662,7 +1781,7 @@ class SaintOfTheDayScreen(QWidget):
             festa = saint.get("festivity", "")
             subtitle = saint.get("subtitle", "")
 
-            self._fit_label_font(self.name_label, self.saint_name, self.CONTENT_WIDTH)
+            self._fit_label_font(self.name_label, self.saint_name, self.content_width)
             self.name_label.setText(self.saint_name)
 
             if subtitle:
@@ -1682,7 +1801,7 @@ class SaintOfTheDayScreen(QWidget):
                     loaded = QPixmap(image_path)
                     if not loaded.isNull():
                         self.saint_image = loaded
-            self.avatar_label.setPixmap(self._circular_pixmap(self.saint_image, self.AVATAR_DIAMETER))
+            self._set_avatar(self.saint_image)
             self._play_entrance_animation()
         except Exception as e:
             self._show_message(f"Errore nel caricamento del santo: {e}", fallback_pixmap)
@@ -1691,7 +1810,7 @@ class SaintOfTheDayScreen(QWidget):
 class InAppBrowserScreen(QWidget):
     def __init__(self, back_callback=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
         self.setStyleSheet(f"background: {VETRATA_BG.name()};")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1759,7 +1878,8 @@ class PregaScreen(QWidget):
 
     def __init__(self, back_callback=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
+        self._scaled_fonts = []
         self.back_callback = back_callback
         self.saints = self.load_data()
         self._last_category = None
@@ -1814,7 +1934,7 @@ class PregaScreen(QWidget):
         layout.addSpacing(10)
 
         self.saint_name_label = QLabel()
-        self.saint_name_label.setFont(spectral(23))
+        self._scaled_fonts.append((self.saint_name_label, spectral, 23))
         self.saint_name_label.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         self.saint_name_label.setAlignment(Qt.AlignHCenter)
         self.saint_name_label.setWordWrap(True)
@@ -1893,7 +2013,8 @@ QComboBox QAbstractItemView {
         intention_view_layout.setSpacing(14)
 
         prompt_label = QLabel("Dimmi a voce cosa senti di voler chiedere oggi.")
-        prompt_label.setFont(QFont("Arial", 16))
+        prompt_label.setWordWrap(True)
+        self._scaled_fonts.append((prompt_label, lambda size: QFont("Arial", size), 16))
         prompt_label.setStyleSheet(f"color: {VETRATA_TEXT_DIM.name()}; background: transparent;")
         prompt_label.setAlignment(Qt.AlignHCenter)
         intention_view_layout.addWidget(prompt_label)
@@ -2047,7 +2168,28 @@ QComboBox QAbstractItemView {
         layout.addWidget(self.pray_again_btn, alignment=Qt.AlignHCenter)
         self.pray_again_btn.hide()
 
-        self.setLayout(layout)
+        # Everything scrolls, so the screen works at any height (phones included).
+        content = QWidget()
+        content.setStyleSheet("background: transparent;")
+        content.setLayout(layout)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("background: transparent;")
+        scroll.viewport().setStyleSheet("background: transparent;")
+        QScroller.grabGesture(scroll.viewport(), QScroller.LeftMouseButtonGesture)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Scale the main text with the window, within readable limits.
+        scale = max(0.6, min(1.15, self.width() / 1080))
+        for label, make_font, base in self._scaled_fonts:
+            label.setFont(make_font(max(8, round(base * scale))))
 
     def toggle_saint_picker(self):
         self.saint_combo.setVisible(not self.saint_combo.isVisible())
@@ -2361,7 +2503,7 @@ class BibleReadingScreen(QWidget):
 
     def __init__(self, back_callback=None):
         super().__init__()
-        self.setFixedSize(1080, 720)
+        self.setMinimumSize(320, 480)
 
         outer_margin = QVBoxLayout(self)
         outer_margin.setContentsMargins(28, 20, 28, 20)
@@ -2378,11 +2520,12 @@ class BibleReadingScreen(QWidget):
             back_icon.clicked.connect(back_callback)
             top_bar.addWidget(back_icon, alignment=Qt.AlignLeft)
         title = QLabel("Letture bibliche")
-        title.setFont(spectral(28))
+        self._title_label_header = title
         title.setStyleSheet(f"color: {VETRATA_TEXT.name()}; background: transparent;")
         top_bar.addWidget(title, alignment=Qt.AlignVCenter)
         top_bar.addStretch()
         self.date_label = QLabel()
+        self._date_font_base = 13
         self.date_label.setFont(plex_mono(13, letter_spacing=1.5))
         self.date_label.setStyleSheet(f"color: {VETRATA_LABEL.name()}; background: transparent;")
         top_bar.addWidget(self.date_label, alignment=Qt.AlignVCenter)
@@ -2391,6 +2534,7 @@ class BibleReadingScreen(QWidget):
 
         card = GlassCard(variant="default", radius=24)
         card_layout = QVBoxLayout(card)
+        self._bible_card_layout = card_layout
         card_layout.setContentsMargins(44, 30, 44, 30)
         card_layout.setSpacing(0)
 
@@ -2501,3 +2645,13 @@ if __name__ == "__main__":
     window.setWindowTitle("SANTETIZZATORE")
     window.show()
     sys.exit(app.exec_())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        width = self.width()
+        scale = max(0.6, min(1.1, width / 1080))
+        self._title_label_header.setFont(spectral(max(12, round(28 * scale))))
+        self.date_label.setVisible(width >= 420)
+        self.title_label.setFont(spectral(max(12, round(20 * scale)), italic=True))
+        side = 44 if width >= 600 else 18
+        self._bible_card_layout.setContentsMargins(side, 30, side, 30)
