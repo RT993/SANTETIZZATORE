@@ -1,32 +1,5 @@
 import math
-from PIL import Image, ImageDraw, ImageFilter
-
-# 1. Animated Halo Icon
-def create_halo_gif(filename, size=128, frames=20):
-    images = []
-    for i in range(frames):
-        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        # Pulsing effect
-        pulse = 0.7 + 0.3 * math.sin(2 * math.pi * i / frames)
-        halo_width = int(16 * pulse)
-        halo_color = (120, 180, 255, int(120 * pulse))  # Light blue, semi-transparent
-        # Draw outer glow
-        for r in range(halo_width, 0, -2):
-            alpha = int(80 * (r / halo_width))
-            draw.ellipse(
-                [size//2 - 40 - r, size//2 - 40 - r, size//2 + 40 + r, size//2 + 40 + r],
-                outline=(180, 200, 220, alpha)
-            )
-        # Draw main halo
-        draw.ellipse(
-            [size//2 - 40, size//2 - 40, size//2 + 40, size//2 + 40],
-            outline=halo_color, width=halo_width
-        )
-        # Optional: blur for extra softness
-        img = img.filter(ImageFilter.GaussianBlur(radius=1.5))
-        images.append(img)
-    images[0].save(filename, save_all=True, append_images=images[1:], duration=60, loop=0, disposal=2)
+from PIL import Image, ImageDraw
 
 # 2. Loading Spinner
 def create_spinner_gif(filename, size=64, frames=12, dots=8):
@@ -46,6 +19,5 @@ def create_spinner_gif(filename, size=64, frames=12, dots=8):
     images[0].save(filename, save_all=True, append_images=images[1:], duration=60, loop=0, disposal=2)
 
 if __name__ == "__main__":
-    create_halo_gif("halo_icon.gif")
     create_spinner_gif("loading_spinner.gif")
-    print("GIFs created: halo_icon.gif, loading_spinner.gif") 
+    print("GIF created: loading_spinner.gif") 
