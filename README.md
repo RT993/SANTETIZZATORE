@@ -22,6 +22,14 @@ The app lives in [`SANTETIZZATORE V2/`](./SANTETIZZATORE%20V2) and is the only m
 |---|
 | ![Promemoria](docs/screenshots/07-promemoria.png) |
 
+## Works on any screen
+
+The layout adapts to the window: the menu and Prega reflow from three columns on wide screens to one column on a phone, text and titles scale with the window, and long screens scroll. The screenshots below show a phone-sized window next to the desktop layout.
+
+| Phone (360×780) | |
+|---|---|
+| ![Phone menu](docs/screenshots/phone-menu.png) | ![Phone Prega](docs/screenshots/phone-prega.png) |
+
 ## Features
 
 - **Santo del giorno**: the saint for today's date, with a portrait and short biography, from `saints.json`.
